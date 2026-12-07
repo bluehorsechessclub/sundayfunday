@@ -201,8 +201,8 @@ body.modal-open{overflow:hidden;}
     </div>
     <div class="hero-divider"></div>
     <div class="tournament-badge"><span>📋 Đăng ký thi đấu</span></div>
-    <h2 id="tournamentTitle">GIẢI CỜ VUA <em>SUNDAY FUNDAY</em><br>TRANH CÚP BLUE HORSE THÁNG 10 - 2026</h2>
-    <div class="hero-date" id="tournamentDate">Ngày thi đấu: 25 / 10 / 2026</div>
+    <h2 id="tournamentTitle">GIẢI CỜ VUA <em>SUNDAY FUNDAY</em><br>TRANH CÚP BLUE HORSE THÁNG 12 - 2026</h2>
+    <div class="hero-date" id="tournamentDate">Ngày thi đấu: 27 / 12 / 2026</div>
   </div>
 </div>
 
@@ -301,7 +301,6 @@ body.modal-open{overflow:hidden;}
           <option>Nguyễn Quang Hưng</option>
           <option>Hà Thị Phương Lan</option>
           <option>Vũ Hoài Anh</option>
-          <option>Nguyễn Quang Hưng</option> 
           <option>Tự do</option>
         </select>
         <div class="error-msg" id="err-hlv">Vui lòng chọn Huấn luyện viên</div>
@@ -463,8 +462,8 @@ body.modal-open{overflow:hidden;}
    ================================================================ */
 
 // ★ 1. TÊN GIẢI — Sửa tên và ngày thi đấu
-const TOURNAMENT_NAME = "GIẢI CỜ VUA SUNDAY FUNDAY TRANH CÚP BLUE HORSE THÁNG 10 - 2026";
-const TOURNAMENT_DATE = "Ngày thi đấu: 25 / 10 / 2026";
+const TOURNAMENT_NAME = "GIẢI CỜ VUA SUNDAY FUNDAY TRANH CÚP BLUE HORSE THÁNG 12 - 2026";
+const TOURNAMENT_DATE = "Ngày thi đấu: 27 / 12 / 2026";
 
 // ★ 2. DANH SÁCH BẢNG ĐẤU — Thêm/bớt/sửa thoải mái
 const BANG_DAU = [
@@ -485,8 +484,12 @@ const PAYMENT = {
   accountName: "CONG TY TNHH THY PLAZA VIET NAM"
 };
 
-// ★ 4. ĐÓNG/MỞ FORM — true = mở nhận đăng ký, false = đóng form
-const FORM_OPEN = false;
+// ★ 4. ĐÓNG/MỞ FORM — chọn 1 trong 3 chế độ:
+//    "auto"   = mở nhận đăng ký, tự đóng khi hết hạn bên dưới
+//    "open"   = luôn mở (kể cả đã quá hạn)
+//    "closed" = đóng ngay
+const FORM_MODE = "auto";
+const FORM_DEADLINE = "2026-12-25T22:00:00+07:00"; // 22:00 ngày 25/12/2026, giờ Việt Nam
 const FORM_CLOSED_MESSAGE = "Đã đóng đăng ký. Vui lòng liên hệ hotline 0354 242 349 nếu cần hỗ trợ.";
 
 /* ================================================================
@@ -496,11 +499,18 @@ const FORM_CLOSED_MESSAGE = "Đã đóng đăng ký. Vui lòng liên hệ hotlin
 document.getElementById('tournamentDate').textContent = TOURNAMENT_DATE;
 
 // Check if form is open
-if (!FORM_OPEN) {
+function isFormOpen() {
+  if (FORM_MODE === "open") return true;
+  if (FORM_MODE === "closed") return false;
+  return Date.now() < Date.parse(FORM_DEADLINE);
+}
+function showClosed() {
   document.getElementById('formArea').classList.add('hidden');
+  document.getElementById('successArea').classList.add('hidden');
   document.getElementById('closedArea').classList.remove('hidden');
   document.getElementById('closedMsg').textContent = FORM_CLOSED_MESSAGE;
 }
+if (!isFormOpen()) showClosed();
 
 (function(){const s=document.getElementById('bangDau');BANG_DAU.forEach(b=>{const o=document.createElement('option');o.value=b;o.textContent=b;s.appendChild(o);});})();
 
@@ -634,6 +644,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.getElemen
 })();
 
 async function submitForm(){
+  if(!isFormOpen()){showClosed();window.scrollTo({top:0,behavior:'smooth'});return;}
   if(!validate()){showToast('err','⚠️ Vui lòng điền đầy đủ thông tin');const f=document.querySelector('.field-error');if(f)f.scrollIntoView({behavior:'smooth',block:'center'});return;}
   const btn=document.getElementById('btnSubmit');btn.disabled=true;btn.querySelector('span').textContent='⏳ Đang gửi...';showToast('sending','⏳ Đang gửi đăng ký...');
   const data={hoTen:document.getElementById('hoTen').value.trim(),ngaySinh:fmtDate(document.getElementById('ngaySinh').value),gioiTinh:document.querySelector('input[name="gioiTinh"]:checked').value,phuHuynh:document.getElementById('phuHuynh').value.trim(),sdt:document.getElementById('sdt').value.trim(),hlv:document.getElementById('hlv').value,trangThai:document.getElementById('trangThai').value,coSo:document.getElementById('coSo').value.trim(),bangDau:document.getElementById('bangDau').value,lePhi:document.querySelector('input[name="lePhi"]:checked').value,zalo:document.querySelector('input[name="zalo"]:checked').value,giaiDau:TOURNAMENT_NAME,thoiGian:new Date().toLocaleString('vi-VN')};
@@ -642,7 +653,7 @@ async function submitForm(){
   try{await fetch(GOOGLE_SCRIPT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});showToast('ok','✅ Đăng ký thành công!');document.getElementById('formArea').classList.add('hidden');document.getElementById('successArea').classList.remove('hidden');window.scrollTo({top:0,behavior:'smooth'});}catch(e){showToast('err','❌ Gửi thất bại. Thử lại.');console.error(e);}finally{btn.disabled=false;btn.querySelector('span').textContent='♞  GỬI ĐĂNG KÝ THI ĐẤU';}
 }
 
-function resetForm(){closeBankPicker();document.getElementById('formArea').classList.remove('hidden');document.getElementById('successArea').classList.add('hidden');document.querySelectorAll('input[type="text"],input[type="tel"],input[type="date"]').forEach(e=>e.value='');document.querySelectorAll('select').forEach(e=>e.selectedIndex=0);document.querySelectorAll('input[type="radio"]').forEach(e=>e.checked=false);document.querySelectorAll('.field-error').forEach(e=>e.classList.remove('field-error'));document.querySelectorAll('.error-msg').forEach(e=>e.style.display='none');currentPaymentNote='LE PHI';const formNote=document.getElementById('formPaymentNote');if(formNote)formNote.textContent='LE PHI + HO TEN VDV';window.scrollTo({top:0,behavior:'smooth'});}
+function resetForm(){closeBankPicker();if(!isFormOpen()){showClosed();return;}document.getElementById('formArea').classList.remove('hidden');document.getElementById('successArea').classList.add('hidden');document.querySelectorAll('input[type="text"],input[type="tel"],input[type="date"]').forEach(e=>e.value='');document.querySelectorAll('select').forEach(e=>e.selectedIndex=0);document.querySelectorAll('input[type="radio"]').forEach(e=>e.checked=false);document.querySelectorAll('.field-error').forEach(e=>e.classList.remove('field-error'));document.querySelectorAll('.error-msg').forEach(e=>e.style.display='none');currentPaymentNote='LE PHI';const formNote=document.getElementById('formPaymentNote');if(formNote)formNote.textContent='LE PHI + HO TEN VDV';window.scrollTo({top:0,behavior:'smooth'});}
 
 document.querySelectorAll('input,select').forEach(el=>{const c=()=>{el.classList.remove('field-error');const e=el.closest('.field')?.querySelector('.error-msg');if(e)e.style.display='none';};el.addEventListener('input',c);el.addEventListener('change',c);});
 document.querySelectorAll('input[type="radio"]').forEach(el=>{el.addEventListener('change',()=>{const e=el.closest('.field')?.querySelector('.error-msg');if(e)e.style.display='none';});});
