@@ -1,0 +1,38 @@
+# Đọc tab "Thống kê" (chỉ có số lượng) của trang tính đăng ký, lưu vào nhánh "thong-ke" cho form hiển thị.
+# Tắt: tab Actions > Cap nhat so VDV > Disable workflow.
+name: Cap nhat so VDV
+on:
+  schedule:
+    - cron: "3-59/10 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: thong-ke
+jobs:
+  cap-nhat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Doc so lieu va luu
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          if ! curl -sfL --max-time 40 "https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&gid=20261224" -o raw.csv; then
+            echo "::warning::Khong doc duoc trang tinh"; exit 0
+          fi
+          # chỉ giữ đúng các dòng "tên bảng,số"; mọi nội dung khác bị bỏ, không bao giờ lên GitHub
+          tr -d '"\r' < raw.csv | grep -E '^(Nhóm lớp 1|Nhóm lớp 2-3|Nhóm lớp 4-5|Nhóm mở rộng|Tổng),[0-9]{1,4}$' > thong-ke.csv || true
+          rm -f raw.csv
+          if [ "$(wc -l < thong-ke.csv)" -ne 5 ]; then echo "::warning::So lieu khong dung dang"; exit 0; fi
+          cat thong-ke.csv
+          api="repos/${GITHUB_REPOSITORY}"
+          if ! gh api "$api/git/ref/heads/thong-ke" >/dev/null 2>&1; then
+            gh api "$api/git/refs" -f ref=refs/heads/thong-ke -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          sha=$(gh api "$api/contents/thong-ke.csv?ref=thong-ke" --jq .sha 2>/dev/null) || sha=""
+          if [ -n "$sha" ] && [ "$sha" = "$(git hash-object thong-ke.csv)" ]; then echo "Khong doi"; exit 0; fi
+          args=(-X PUT "$api/contents/thong-ke.csv" -f message="Cap nhat so VDV" -f branch=thong-ke -f content="$(base64 -w0 thong-ke.csv)")
+          [ -n "$sha" ] && args+=(-f sha="$sha")
+          gh api "${args[@]}" >/dev/null && echo "Da cap nhat"
