@@ -90,6 +90,7 @@ svg{display:block}
 .count dl{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
 .count dl div{display:flex;flex-direction:column-reverse;padding:10px 2px;text-align:center;background:#fff;border-radius:12px}
 .count dt{font-size:13px;color:var(--mute);line-height:1.3}
+.count .asof{margin-top:10px;font-size:13px;line-height:1.4;color:var(--mute);text-align:center}
 .count dd{font-weight:700;font-size:20px;color:var(--blue);line-height:1.3}
 .shut{margin:14px var(--pad);border-left:4px solid var(--gold);background:var(--gold-bg);padding:12px 14px;font-size:15px}
 .shut b{display:block;font-size:17px}
@@ -243,7 +244,7 @@ svg{display:block}
       <div class="scene" aria-hidden="true"><div class="floor"></div><svg class="hero-knight" viewBox="0 0 112 193"><use href="#knight"/></svg></div>
     </div>
     <div class="when"><p class="d" id="homeDay"></p><p><b id="homeWeekday"></b><span id="homeTime"></span></p></div>
-    <section class="count" id="count" aria-label="Số vận động viên đã đăng ký" hidden><p class="sum"><span>Đã đăng ký</span><strong id="countTotal"></strong></p><dl id="countGroups"></dl></section>
+    <section class="count" id="count" aria-label="Số vận động viên đã đăng ký" hidden><p class="sum"><span>Đã đăng ký</span><strong id="countTotal"></strong></p><dl id="countGroups"></dl><p class="asof" id="countTime" hidden></p></section>
     <div class="shut" id="shut" hidden><b>Đã đóng đăng ký</b><span id="closedMsg"></span></div>
     <div class="saved" id="saved" hidden><h2>Đã đăng ký trên máy này</h2><div id="savedList"></div></div>
     <div class="facts">
@@ -374,9 +375,13 @@ const HLV = ["Bùi Trọng Hào", "Nguyễn Trọng Tiền", "Nguyễn Thị D�
 // ★ 5. LINK GOOGLE SHEETS (Google Apps Script)
 const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbw26c6F4xsLVI71XwEj_dmgMjeN-B69UHGvPU_OEJiPSOk4EiR82tLbxo69zoKkW_Bipw/exec";
 
-// Số VĐV đã đăng ký, GitHub tự cập nhật từ tab "Thống kê". Để "" thì ẩn phần này ở trang đầu.
+// Số VĐV đã đăng ký, lấy từ tab "Thống kê": link đầu (Apps Script "Sunday Funday - So VDV") cho số mới nhất,
+// link sau (GitHub) là dự phòng khi link đầu lỗi. Để [] thì ẩn phần này ở trang đầu.
 // KHÔNG dán link trang tính vào đây: ai xem mã trang cũng thấy.
-const THONG_KE_URL = "https://raw.githubusercontent.com/bluehorsechessclub/sundayfunday/thong-ke/thong-ke.csv";
+const THONG_KE_URL = [
+  "https://script.google.com/macros/s/AKfycbzfssBKqaXKI233lJIHZN97NFAYXeUtUv7IvNnOvkDndCU_d91BsFZ6NcnI6HDzVEaV0Q/exec",
+  "https://raw.githubusercontent.com/bluehorsechessclub/sundayfunday/thong-ke/thong-ke.csv"
+];
 
 // ★ 6. TÀI KHOẢN NHẬN LỆ PHÍ
 const PAYMENT = {
@@ -497,6 +502,7 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitLayout)
 
 /* ---------- trang đầu ---------- */
 function renderHome() {
+  loadCounts();
   const open = isFormOpen();
   $('shut').hidden = open; $('factDeadline').hidden = !open; $('startBtn').hidden = !open;
   $('payOnlyBtn').className = open ? 'btn text' : 'btn main';
@@ -514,18 +520,37 @@ function renderHome() {
 setInterval(() => { if (current.view === 'home') renderHome(); }, 30000);
 
 /* ---------- số VĐV đã đăng ký: tab "Thống kê" có mỗi dòng "tên bảng,số lượng"; lỗi hay thiếu số thì ẩn ---------- */
-async function loadCounts() {
-  if (!THONG_KE_URL) return;
-  try {
-    const r = await fetch(THONG_KE_URL, { cache: 'no-store' }); if (!r.ok) return;
-    const table = {};
-    (await r.text()).split(/\r?\n/).forEach(line => { const c = line.replace(/"/g, '').split(','); if (/^\d+$/.test((c[1] || '').trim())) table[c[0].trim()] = +c[1]; });
-    const groups = BANG_DAU.map(b => table[b.ngan]), total = table['Tổng'];
-    if (!total || groups.some(n => n === undefined)) return;
-    $('countTotal').textContent = total + ' VĐV'; $('countGroups').textContent = '';
-    BANG_DAU.forEach((b, i) => { const name = b.ngan.replace(/^Nhóm /, ''); $('countGroups').append(el('div', {}, el('dt', { textContent: name[0].toUpperCase() + name.slice(1) }), el('dd', { textContent: groups[i] }))); });
-    $('count').hidden = false; fitLayout();
-  } catch (e) {}
+let countsBusy = false, countsAt = 0, countsShown = '';
+async function loadCounts() { // renderHome() gọi khi mở trang đầu và mỗi 30 giây
+  if (countsBusy || document.hidden || Date.now() - countsAt < 5000) return;
+  countsBusy = true;
+  for (const url of THONG_KE_URL) {
+    if (url !== THONG_KE_URL[0] && countsShown) break; // đã có số mới thì không lùi về số dự phòng
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 10000);
+    try {
+      const r = await fetch(url, { cache: 'no-store', signal: stop.signal });
+      if (r.ok && showCounts(await r.text())) {
+        if (url === THONG_KE_URL[0]) showCountTime(new Date()); // số dự phòng không rõ giờ nên không ghi
+        break;
+      }
+    } catch (e) {} finally { clearTimeout(timer); }
+  }
+  countsBusy = false; countsAt = Date.now();
+}
+function showCountTime(now) { // luôn theo giờ Việt Nam (UTC+7, không đổi giờ)
+  const [y, mo, d, h, m] = new Date(now.getTime() + 7 * 3600000).toISOString().split(/[-T:.]/);
+  $('countTime').textContent = 'Cập nhật lúc ' + h + ':' + m + ' ngày ' + d + '/' + mo + '/' + y; $('countTime').hidden = false;
+}
+function showCounts(text) {
+  const table = {};
+  text.split(/\r?\n/).forEach(line => { const c = line.replace(/"/g, '').split(','); if (/^\d+$/.test((c[1] || '').trim())) table[c[0].trim()] = +c[1]; });
+  const groups = BANG_DAU.map(b => table[b.ngan]), total = table['Tổng'];
+  if (!total || groups.some(n => n === undefined)) return false;
+  const key = total + ':' + groups; if (key === countsShown) return true;
+  countsShown = key;
+  $('countTotal').textContent = total + ' VĐV'; $('countGroups').textContent = '';
+  BANG_DAU.forEach((b, i) => { const name = b.ngan.replace(/^Nhóm /, ''); $('countGroups').append(el('div', {}, el('dt', { textContent: name[0].toUpperCase() + name.slice(1) }), el('dd', { textContent: groups[i] }))); });
+  $('count').hidden = false; fitLayout(); return true;
 }
 
 function startNew() {
@@ -876,7 +901,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { ch
 setInterval(() => { if (!document.hidden) checkForUpdate(); }, 300000);
 checkForUpdate();
 
-loadCounts();
 document.querySelector('.app').classList.add('play');
 history.replaceState({ view: 'home', step: 0 }, '');
 show({ view: 'home', step: 0 }, { initial: true });
